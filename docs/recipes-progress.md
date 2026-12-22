@@ -16,7 +16,7 @@ Recipes:
 | --- | --- | --- |
 | List | `GET api.myfitnesspal.com/v2/recipes`, 10 a page, next page in the `Link` header | Live |
 | Loggable ids | `GET /food/load_recipes?meal=0&page=N` (the website's "Add Food" Recipes tab): legacy `food_id` and `weight_id` | Live |
-| Log | `POST /food/add` with those ids, like any food | Not yet (needs a date) |
+| Log | `POST /food/add` with those ids, like any food | Live |
 | Create | `POST api.myfitnesspal.com/v2/recipes` | Live |
 
 - `nutritional_contents` of a recipe is the total for the whole recipe, so
@@ -60,7 +60,8 @@ Recipes:
   704.5 kcal, 67.1 g protein, 74.0 g carbs, 12.2 g fat each.
   `fitness_list_recipes` shows it, and creating it again is refused.
 - [ ] Owner sees it in the MyFitnessPal app
-- [ ] One serving logged to a past date adds exactly one entry
+- [x] One serving logged to the past date the owner picked: exactly one
+  entry was added, and the day's totals rose by one serving
 - [ ] Pull request on the fork (feature/recipes into main)
 - [ ] Deploy, only after the owner approves
 
@@ -94,7 +95,3 @@ changes existing tools. Steps 1 and 3 were rehearsed under a test image name.
    the old `0.6.0` image, which is the same code as `v-pre-recipes`.
 3. `./mfp check`. The login and data stay; the extra `food_ref` table is
    ignored by the old version.
-
-## Open questions
-
-- Which past date to use for the test diary entry (owner picks).
