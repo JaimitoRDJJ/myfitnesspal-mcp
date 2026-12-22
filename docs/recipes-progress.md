@@ -62,8 +62,9 @@ Recipes:
 - [ ] Owner sees it in the MyFitnessPal app
 - [x] One serving logged to the past date the owner picked: exactly one
   entry was added, and the day's totals rose by one serving
-- [ ] Pull request on the fork (feature/recipes into main)
-- [ ] Deploy, only after the owner approves
+- [x] Pull request 1 on the fork, the only one; later changes go straight in
+- [x] Live since 2026-12-22 (commit b038f4d), tested through the gate: 22 tools.
+  The test diary entry was removed afterwards with the live delete tool
 
 ## How to test
 
