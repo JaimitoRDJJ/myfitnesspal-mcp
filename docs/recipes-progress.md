@@ -16,8 +16,8 @@ Recipes:
 | --- | --- | --- |
 | List | `GET api.myfitnesspal.com/v2/recipes`, 10 a page, next page in the `Link` header | Live |
 | Loggable ids | `GET /food/load_recipes?meal=0&page=N` (the website's "Add Food" Recipes tab): legacy `food_id` and `weight_id` | Live |
-| Log | `POST /food/add` with those ids, like any food | Not yet |
-| Create | `POST api.myfitnesspal.com/v2/recipes` | Not yet |
+| Log | `POST /food/add` with those ids, like any food | Not yet (needs a date) |
+| Create | `POST api.myfitnesspal.com/v2/recipes` | Live |
 
 - `nutritional_contents` of a recipe is the total for the whole recipe, so
   per-serving values are that divided by `servings` (checked against the sum
@@ -41,13 +41,59 @@ Recipes:
 - Creating a recipe with a name that already exists is refused.
 - No delete tool. Test recipes are removed by hand in the app.
 
+- No `CHANGELOG.md` entry on this branch: the fork's `main` already holds one
+  newer upstream change (#70) at the same spot, and leaving it out keeps the
+  pull request free of conflicts.
+
 ## Status
 
 - [x] Investigation
-- [ ] Tools and offline tests
-- [ ] Test instance, existing tools still work
-- [ ] Live test recipe "Smoky Paprika Chicken & Rice"
-- [ ] Pull request on the fork
+- [x] Tools and offline tests: 344 pass on this branch, and 432 with the
+  fork's `main` merged in
+- [x] Test instance (`mfp-recipes-test`, its own data folder, no open port).
+  The 19 existing tools have identical definitions. Called live there without
+  errors: get_day, search_food, draft_food, list_food_pins, get_exercise,
+  get_note, get_trends, complete_day (report only). The tools that write
+  (log, delete, modify, weight, water, notes) were not called live, only
+  covered by the offline tests, to leave the account alone.
+- [x] Live test recipe "Smoky Paprika Chicken & Rice" created: 3 servings,
+  704.5 kcal, 67.1 g protein, 74.0 g carbs, 12.2 g fat each.
+  `fitness_list_recipes` shows it, and creating it again is refused.
+- [ ] Owner sees it in the MyFitnessPal app
+- [ ] One serving logged to a past date adds exactly one entry
+- [ ] Pull request on the fork (feature/recipes into main)
+- [ ] Deploy, only after the owner approves
+
+## How to test
+
+Offline: `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`.
+Live: run a second container from this branch with a copy of the login in its
+own data folder, never the live one.
+
+## Deploy (after approval)
+
+The live server is built from `~/homelab/myfitnesspal`.
+
+1. In `Dockerfile`, add this line above `ENV HOME=`, with the approved commit:
+   `ADD https://github.com/JaimitoRDJJ/myfitnesspal-mcp.git#<commit>:src/myfitnesspal_mcp /usr/local/lib/python3.13/site-packages/myfitnesspal_mcp`
+2. In `compose.yaml`, change `homelab/myfitnesspal:0.6.0` to
+   `homelab/myfitnesspal:0.6.0-recipes`.
+3. `cd ~/homelab/myfitnesspal && docker compose build myfitnesspal`
+   (the live server keeps running).
+4. `docker compose up -d --no-deps myfitnesspal` (a few seconds of downtime).
+5. `./mfp check`, then reconnect the connector in Claude to see 22 tools.
+
+Use the commit on `feature/recipes`, not `main`: `main` also holds #70, which
+changes existing tools. Steps 1 and 3 were rehearsed under a test image name.
+
+## Roll back to v-pre-recipes
+
+1. Undo both edits: `cd ~/homelab && git checkout <commit before deploy> --
+   myfitnesspal/Dockerfile myfitnesspal/compose.yaml`
+2. `cd myfitnesspal && docker compose up -d --no-deps myfitnesspal`. It reuses
+   the old `0.6.0` image, which is the same code as `v-pre-recipes`.
+3. `./mfp check`. The login and data stay; the extra `food_ref` table is
+   ignored by the old version.
 
 ## Open questions
 
