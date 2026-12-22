@@ -17,6 +17,8 @@ from . import (
     measurements,
     mfp_client,
     notes,
+    recipe_creation,
+    recipes,
     refresh,
     sync,
     water,
@@ -176,7 +178,9 @@ async def fitness_search_food(
     def op(store, client):
         return {
             "query": query,
-            "results": food_search.search_food(client, query, limit, with_macros),
+            "results": food_search.search_food(
+                client, query, limit, with_macros, remember=store.remember_foods
+            ),
         }
 
     return await with_session(ctx, op)
@@ -323,6 +327,88 @@ async def fitness_log_food(
         **result,
         **refresh_warning,
         "day": get_store().day_record(result["date"]),
+    }
+
+
+@mcp.tool(title="List saved recipes", annotations=READS_MFP)
+async def fitness_list_recipes(ctx: Context = None) -> dict:
+    """List the recipes saved in the MyFitnessPal account.
+
+    Each has recipe_id, name, servings (how many the whole recipe makes) and
+    per_serving calories, protein, carbs and fat. Recipes don't show up in
+    fitness_search_food; log one with fitness_log_recipe.
+    """
+
+    def op(store, client):
+        return {"recipes": recipes.list_recipes(client)}
+
+    return await with_session(ctx, op)
+
+
+@mcp.tool(title="Create recipe", annotations=ADDS_TO_MFP)
+async def fitness_create_recipe(
+    name: str, servings: float, ingredients: list[dict], ctx: Context = None
+) -> dict:
+    """Create a private recipe in the MyFitnessPal account. It shows up in the
+    app's saved recipes; log it afterwards with fitness_log_recipe.
+
+    servings: how many servings the whole recipe makes. ingredients: one
+    object per ingredient for the whole recipe, each either
+    - {food_id, weight_id, quantity}: ids from one fitness_search_food result,
+      quantity being how many of that serving go in (default 1), or
+    - {query, amount}: a food name and a number with a unit, e.g.
+      {"query": "canola oil", "amount": "2 tsp"}.
+
+    A query is used directly only when it is a remembered food or matches
+    exactly one name. Otherwise nothing is created and needs_choice=true
+    comes back with `choices`: for each such ingredient, options whose
+    food_id, weight_id and quantity already equal the amount asked for, with
+    their calories and macros. Pick a plausible one (compare raw with cooked,
+    and the calories) and call this again with it in place of the query.
+
+    A created recipe returns recipe_id, servings, per_serving calories,
+    protein, carbs and fat as MyFitnessPal computed them, and the ingredients
+    used. A name that already exists is refused. An error saying the answer
+    could not be read means it may exist: check fitness_list_recipes first.
+    """
+
+    def op(store, client):
+        return recipe_creation.create_recipe(client, store, name, servings, ingredients)
+
+    return {"ok": True, **await with_session(ctx, op)}
+
+
+@mcp.tool(title="Log recipe", annotations=ADDS_TO_MFP)
+async def fitness_log_recipe(
+    recipe: str,
+    servings: float = 1.0,
+    meal: str = food_logging.DEFAULT_MEAL,
+    date: str | None = None,
+    ctx: Context = None,
+) -> dict:
+    """Log a saved MyFitnessPal recipe to the real diary as one entry.
+
+    recipe: its name (a unique part works) or recipe_id, from
+    fitness_list_recipes. servings: how many servings were eaten (default 1).
+    meal: breakfast|lunch|dinner|snacks (default breakfast) or any meal name
+    on the account. date: YYYY-MM-DD (default today).
+
+    `added_entries` lists what MyFitnessPal actually put in the diary. An
+    error saying no entry was added means nothing was logged. An error saying
+    the diary could not be read back means it may be logged: check with
+    fitness_get_day before logging it again.
+    """
+    day = parse_day(date)
+
+    def op(store, client):
+        return recipes.log_recipe(client, recipe, day, meal, servings=servings)
+
+    result = await add_with_session(ctx, op)
+    return {
+        "ok": True,
+        **result,
+        **await refresh_after_write(ctx, day),
+        "day": get_store().day_record(day.isoformat()),
     }
 
 

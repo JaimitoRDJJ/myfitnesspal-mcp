@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_list_recipes`, `fitness_create_recipe` and `fitness_log_recipe`
+  list, create and log the account's saved recipes. A recipe logs as one
+  diary entry.
+
+### Changed
+
+- The cache database gains a `food_ref` table, which remembers the ids of
+  searched foods so they can go in a recipe. Earlier releases ignore it.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added
