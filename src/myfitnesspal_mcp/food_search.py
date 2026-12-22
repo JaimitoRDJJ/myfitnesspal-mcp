@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 
 from .mfp_web import api_url, get_document, get_json, site_url
 
@@ -95,6 +96,15 @@ def pair_servings(weight_ids: list[str], serving_sizes: list[dict]) -> list[dict
     return servings
 
 
+def _macros(nutrition: dict) -> dict:
+    return {
+        "calories": nutrition.get("energy", {}).get("value", 0.0),
+        "protein": nutrition.get("protein"),
+        "carbs": nutrition.get("carbohydrates"),
+        "fat": nutrition.get("fat"),
+    }
+
+
 def food_details(client, external_id: str | None) -> dict | None:
     if not external_id:
         return None
@@ -104,17 +114,26 @@ def food_details(client, external_id: str | None) -> dict | None:
         nutrition = item["nutritional_contents"]
         return {
             "verified": item.get("verified"),
-            "nutrition": {
-                "calories": nutrition.get("energy", {}).get("value", 0.0),
-                "protein": nutrition.get("protein"),
-                "carbs": nutrition.get("carbohydrates"),
-                "fat": nutrition.get("fat"),
-            },
+            "nutrition": _macros(nutrition),
             "serving_sizes": item.get("serving_sizes") or [],
         }
     except Exception as exc:
         logger.debug("no details for food %s, using search data: %s", external_id, exc)
         return None
+
+
+def recipe_food(client, external_id: str) -> dict:
+    """Unlike food_details, this fails loudly: a recipe with a guessed serving
+    would be saved wrong."""
+    item = get_json(
+        client, api_url(client, f"foods/{external_id}", fields=FOOD_DETAIL_FIELDS)
+    )["item"]
+    return {
+        "id": item["id"],
+        "version": item["version"],
+        "nutrition": _macros(item.get("nutritional_contents") or {}),
+        "serving_sizes": item.get("serving_sizes") or [],
+    }
 
 
 def food_candidates(
@@ -155,10 +174,18 @@ def food_candidates(
 
 
 def search_food(
-    client, query: str, limit: int = 5, with_macros: bool = True
+    client,
+    query: str,
+    limit: int = 5,
+    with_macros: bool = True,
+    *,
+    remember: Callable[[list[dict]], None] | None = None,
 ) -> list[dict]:
+    results = search_results(client, query)[:limit]
+    if remember:
+        remember(results)
     candidates = []
-    for result in search_results(client, query)[:limit]:
+    for result in results:
         candidate = {
             "name": result["name"],
             "brand": result["brand"],

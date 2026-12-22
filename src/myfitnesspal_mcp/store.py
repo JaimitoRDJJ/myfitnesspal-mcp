@@ -1,5 +1,6 @@
 import functools
 import json
+import logging
 import secrets
 import sqlite3
 import threading
@@ -8,6 +9,8 @@ from pathlib import Path
 
 from . import config
 from .food_ranking import normalize_query
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS day_nutrition (
@@ -60,6 +63,13 @@ CREATE TABLE IF NOT EXISTS food_draft (
     draft_id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
     body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS food_ref (
+    food_id TEXT PRIMARY KEY,
+    external_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    brand TEXT,
+    weight_ids TEXT NOT NULL
 );
 """
 
@@ -421,3 +431,39 @@ class Store:
         if (now or _utc_now()) - created_at > DRAFT_LIFETIME:
             return None
         return json.loads(row["body"])
+
+    @_serialized
+    def remember_foods(self, results: list[dict]) -> None:
+        """Never raises: fitness_search_food must keep working when the cache
+        can't be written."""
+        try:
+            with self.conn:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO food_ref "
+                    "(food_id, external_id, name, brand, weight_ids) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (
+                            str(result["food_id"]),
+                            str(result["external_id"]),
+                            result["name"],
+                            result["brand"],
+                            json.dumps(result["weight_ids"]),
+                        )
+                        for result in results
+                        if result["external_id"]
+                    ],
+                )
+        except sqlite3.Error as exc:
+            logger.warning("couldn't remember the food ids of a search: %s", exc)
+
+    @_serialized
+    def food_listing(self, food_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT food_id, external_id, name, brand, weight_ids FROM food_ref "
+            "WHERE food_id = ?",
+            (str(food_id),),
+        ).fetchone()
+        if row is None:
+            return None
+        return {**dict(row), "weight_ids": json.loads(row["weight_ids"])}
