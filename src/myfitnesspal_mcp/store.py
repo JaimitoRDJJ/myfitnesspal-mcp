@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS food_ref (
 );
 """
 
+MEASUREMENTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS measurement (
+    date TEXT PRIMARY KEY,
+    waist_in REAL NOT NULL,
+    note TEXT
+);
+"""
+
 DRAFT_LIFETIME = timedelta(hours=24)
 
 NUTRITION_FIELDS = (
@@ -467,3 +475,32 @@ class Store:
         if row is None:
             return None
         return {**dict(row), "weight_ids": json.loads(row["weight_ids"])}
+
+
+class MeasurementStore:
+    def __init__(self, path: Path | None = None):
+        if path is None:
+            path = config.measurements_database_path()
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(MEASUREMENTS_SCHEMA)
+
+    @_serialized
+    def set_waist(self, day: str, waist_in: float) -> dict:
+        self.conn.execute(
+            "INSERT INTO measurement (date, waist_in) VALUES (?, ?) "
+            "ON CONFLICT(date) DO UPDATE SET waist_in = excluded.waist_in",
+            (day, waist_in),
+        )
+        self.conn.commit()
+        return self.measurements(day, day)[0]
+
+    @_serialized
+    def measurements(self, start: str, end: str) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT date, waist_in, note FROM measurement "
+            "WHERE date >= ? AND date <= ? ORDER BY date",
+            (start, end),
+        ).fetchall()
+        return [dict(row) for row in rows]

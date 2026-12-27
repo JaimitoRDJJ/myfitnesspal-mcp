@@ -24,7 +24,7 @@ from . import (
     water,
 )
 from .food_ranking import MacroTargets
-from .store import Store, trend_column
+from .store import MeasurementStore, Store, trend_column
 
 
 class _Server(MCPServer):
@@ -60,6 +60,9 @@ SETS_LOCAL = ToolAnnotations(
 )
 
 _store: Store | None = None
+_measurement_store: MeasurementStore | None = None
+
+WAIST_RANGE_IN = (15, 100)
 
 
 def get_store() -> Store:
@@ -67,6 +70,13 @@ def get_store() -> Store:
     if _store is None:
         _store = Store()
     return _store
+
+
+def get_measurement_store() -> MeasurementStore:
+    global _measurement_store
+    if _measurement_store is None:
+        _measurement_store = MeasurementStore()
+    return _measurement_store
 
 
 def parse_day(value: str | None) -> datetime.date:
@@ -689,6 +699,43 @@ def fitness_log_feel(
     """
     day = parse_day(date)
     return get_store().set_feel(day.isoformat(), note, rating)
+
+
+@mcp.tool(title="Log waist measurement", annotations=SETS_LOCAL)
+def fitness_log_measurement(waist_in: float, date: str | None = None) -> dict:
+    """Log a waist measurement. Stored locally only — never sent to
+    MyFitnessPal. Body weight goes through fitness_log_weight instead.
+
+    waist_in: waist in inches (convert from cm first: cm / 2.54).
+    Logging twice for the same date updates that day's measurement and keeps
+    its note.
+    date: YYYY-MM-DD (default: today).
+    """
+    day = parse_day(date)
+    low, high = WAIST_RANGE_IN
+    if not low <= waist_in <= high:
+        raise ValueError(
+            f"waist_in must be between {low} and {high} inches, got {waist_in:g}"
+        )
+    return {"ok": True, **get_measurement_store().set_waist(day.isoformat(), waist_in)}
+
+
+@mcp.tool(title="Get waist measurements", annotations=READS_LOCAL)
+def fitness_get_measurements(start: str | None = None, end: str | None = None) -> dict:
+    """Waist measurements over a date range, oldest first. These are local-only;
+    for body weight use fitness_get_trends with metric="weight".
+
+    start/end: YYYY-MM-DD (default: last 30 days).
+    Returns {start, end, measurements: [{date, waist_in, note}, ...]}.
+    """
+    start_day, end_day = parse_range(start, end)
+    return {
+        "start": start_day.isoformat(),
+        "end": end_day.isoformat(),
+        "measurements": get_measurement_store().measurements(
+            start_day.isoformat(), end_day.isoformat()
+        ),
+    }
 
 
 @mcp.tool(title="Get metric trend", annotations=READS_MFP)

@@ -184,6 +184,8 @@ Then use the same `--from 'mfp-mcp[autorefresh]'` form in your client config
 | `fitness_get_note` | Read the MyFitnessPal daily diary note (the "Notes" box) for a day |
 | `fitness_log_note` | Write that daily note to MFP (replace, or `append` a new line) |
 | `fitness_log_feel` | Save a subjective "how I feel" note (stored locally, never sent to MFP) |
+| `fitness_log_measurement` | Save a waist measurement in inches (stored locally, never sent to MFP) |
+| `fitness_get_measurements` | Read waist measurements over a date range |
 | `fitness_get_trends` | One metric over a date range: weight, calories_in, protein, carbs, fat |
 | `fitness_bulk_export` | Whole date range in one call, including goals and remaining macros |
 

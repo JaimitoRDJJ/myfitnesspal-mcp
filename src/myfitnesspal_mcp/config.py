@@ -30,6 +30,14 @@ def database_path() -> Path:
     return data_dir() / "data.db"
 
 
+def measurements_database_path() -> Path:
+    """In a folder of its own, so another program can be given the measurements
+    without the diary cache that sits next to it."""
+    path = data_dir() / "measurements"
+    path.mkdir(exist_ok=True)
+    return path / "measurements.db"
+
+
 def cookie_env() -> str | None:
     return os.environ.get("MFP_COOKIE")
 
