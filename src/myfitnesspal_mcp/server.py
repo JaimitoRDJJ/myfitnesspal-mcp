@@ -349,8 +349,9 @@ async def fitness_log_food(
 async def fitness_list_recipes(ctx: Context = None) -> dict:
     """List the recipes saved in the MyFitnessPal account.
 
-    Each has recipe_id, name, servings (how many the whole recipe makes) and
-    per_serving calories, protein, carbs and fat. Recipes don't show up in
+    Each has recipe_id, name, servings (how many the whole recipe makes),
+    per_serving calories, protein, carbs and fat, and ingredients: name, brand,
+    amount and unit for the whole recipe. Recipes don't show up in
     fitness_search_food; log one with fitness_log_recipe.
     """
 

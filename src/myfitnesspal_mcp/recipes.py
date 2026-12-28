@@ -42,6 +42,26 @@ def recipe_view(recipe: dict) -> dict:
     }
 
 
+def recipe_ingredients(recipe: dict) -> list[dict]:
+    """What the whole recipe takes. A line MFP sends without a measure keeps its
+    name with a null amount rather than hiding the recipe."""
+    lines = []
+    for line in recipe.get("ingredients") or []:
+        food, size = line.get("food") or {}, line.get("serving_size") or {}
+        value, servings = size.get("value"), line.get("servings")
+        lines.append(
+            {
+                "name": collapse_whitespace(food.get("description") or ""),
+                "brand": collapse_whitespace(food.get("brand_name") or "") or None,
+                "amount": None
+                if value is None or servings is None
+                else round(value * servings, 3),
+                "unit": size.get("unit"),
+            }
+        )
+    return lines
+
+
 def _next_page(client, resp) -> str | None:
     """From page 2 on, MFP lists rel=previous before rel=next."""
     for link in (resp.headers.get("link") or "").split(","):
@@ -61,7 +81,7 @@ def list_recipes(client) -> list[dict]:
         )
         resp.raise_for_status()
         for recipe in resp.json().get("items") or []:
-            view = recipe_view(recipe)
+            view = {**recipe_view(recipe), "ingredients": recipe_ingredients(recipe)}
             recipes.setdefault(view["recipe_id"], view)
         url = _next_page(client, resp)
     return list(recipes.values())

@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - `fitness_quick_add`, `fitness_copy_meal`, `fitness_get_goals`,
   `fitness_set_goals`, `fitness_get_activity` and `fitness_get_week_summary`.
+- `fitness_list_recipes` also returns each recipe's ingredients.
 - `fitness_get_trends` also takes `fiber`, `sodium`, `sugar` and `water`.
 - `fitness_delete_food` can remove Quick Add entries, and matches names that
   MyFitnessPal stores with non-breaking spaces.

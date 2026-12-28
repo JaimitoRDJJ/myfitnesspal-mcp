@@ -74,8 +74,23 @@ def test_lists_recipes_per_serving(recipe_client):
         "name": "Turkey Chili",
         "servings": 4.0,
         "per_serving": {"calories": 250.0, "protein": 20.0, "carbs": 25.0, "fat": None},
+        "ingredients": [],
     }
     assert soup["name"] == "Turkey Soup"
+
+
+def test_ingredient_amounts_are_for_the_whole_recipe():
+    rice = {
+        "food": {"description": "Jasmine\u00a0 Rice", "brand_name": "Publix"},
+        "serving_size": {"value": 0.25, "unit": "cup"},
+        "servings": 6.0,
+    }
+    unmeasured = {"food": {"description": "Salt", "brand_name": None}}
+    assert recipes.recipe_ingredients({"ingredients": [rice, unmeasured]}) == [
+        {"name": "Jasmine Rice", "brand": "Publix", "amount": 1.5, "unit": "cup"},
+        {"name": "Salt", "brand": None, "amount": None, "unit": None},
+    ]
+    assert recipes.recipe_ingredients({"ingredients": None}) == []
 
 
 def test_follows_next_links_past_previous_ones(client):
