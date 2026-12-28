@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from myfitnesspal_mcp import auth, session_persistence
+from myfitnesspal_mcp import auth, mfp_client, session_persistence
 
 SESSION = auth.SESSION_COOKIE
 LATER = int(time.time()) + 30 * 86400
@@ -93,3 +93,41 @@ def test_persist_session_logs_no_error_text(
     session_persistence.persist_session(client)
     assert "OSError" in caplog.text
     assert "secret-value" not in caplog.text
+
+
+def test_save_session_keeps_a_newer_login_another_process_saved(
+    cookies_file, jar_client
+):
+    client = jar_client(
+        {SESSION: "old", "remember_me": "old", "last_login_date": "1"},
+        [("last_login_date", "2", "www.myfitnesspal.com", LATER)],
+    )
+    auth.save_cookies({SESSION: "newer", "remember_me": "newer"})
+
+    session_persistence.save_session(client)
+    assert auth.load_cookies() == {
+        SESSION: "newer",
+        "remember_me": "newer",
+        "last_login_date": "2",
+    }
+
+
+def test_get_client_signs_in_again_when_a_newer_login_was_saved(
+    cookies_file, monkeypatch
+):
+    class FakeClient:
+        def __init__(self, cookies):
+            self.saved_cookies = dict(cookies)
+
+    monkeypatch.setattr(mfp_client, "CurlCffiClient", FakeClient)
+    monkeypatch.setattr(session_persistence, "persist_session", lambda client: None)
+    monkeypatch.setattr(mfp_client, "_client", None)
+    auth.save_cookies({SESSION: "old"})
+    first = mfp_client.get_client()
+    assert mfp_client.get_client() is first
+
+    auth.save_cookies({SESSION: "newer"})
+    second = mfp_client.get_client()
+    assert second is not first
+    assert second.saved_cookies == {SESSION: "newer"}
+    assert mfp_client.get_client() is second

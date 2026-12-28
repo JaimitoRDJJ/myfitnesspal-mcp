@@ -155,11 +155,16 @@ def renew_session(client) -> bool:
 _client: CurlCffiClient | None = None
 
 
+def newer_login_saved(client, cookies: dict[str, str] | None) -> bool:
+    saved = (cookies or {}).get(auth.SESSION_COOKIE)
+    return bool(saved) and saved != client.saved_cookies.get(auth.SESSION_COOKIE)
+
+
 def get_client() -> CurlCffiClient:
     global _client
-    if _client is not None:
-        return _client
     cookies = auth.load_cookies()
+    if _client is not None and not newer_login_saved(_client, cookies):
+        return _client
     if not cookies:
         raise NotConnectedError(RECONNECT_HINT)
     try:

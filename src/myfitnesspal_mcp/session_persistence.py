@@ -30,13 +30,23 @@ def session_cookies(client) -> dict[str, str]:
     return kept
 
 
+def keep_newer_saved(client, cookies: dict[str, str]) -> dict[str, str]:
+    """The server and 'auth --check' share one file. Where MFP hasn't changed
+    this client's cookie, another process may have saved a newer one."""
+    kept = dict(cookies)
+    for name, value in (auth.load_cookies() or {}).items():
+        if cookies.get(name) == client.saved_cookies.get(name):
+            kept[name] = value
+    return kept
+
+
 def save_session(client) -> None:
     if config.cookie_env():
         return
     cookies = session_cookies(client)
     if auth.SESSION_COOKIE not in cookies or cookies == client.saved_cookies:
         return
-    auth.save_cookies(cookies)
+    auth.save_cookies(keep_newer_saved(client, cookies))
     client.saved_cookies = cookies
 
 
