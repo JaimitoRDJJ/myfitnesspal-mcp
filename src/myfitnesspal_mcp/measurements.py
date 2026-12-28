@@ -1,42 +1,100 @@
 from datetime import date
 from urllib.parse import urlencode
 
-from .mfp_web import api_headers, api_url, get_json, require_status
+from .mfp_web import api_headers, api_url, get_json, json_headers, require_status
+
+WEIGHT = "Weight"
+WAIST = "Waist"
+
+
+def _post_measurement(client, kind: str, day: date, value: float) -> dict:
+    resp = client.session.post(
+        api_url(client, "measurements"),
+        json={"items": [{"type": kind, "value": value, "date": day.isoformat()}]},
+        headers=json_headers(client),
+    )
+    require_status(resp, "/v2/measurements", (200, 201))
+    return resp.json()["items"][0]
 
 
 def set_weight(client, day: date, value: float) -> dict:
     """Value is in the account's display unit (kg or lbs): the v2 API stores
     and echoes whatever unit the account is configured with."""
-    resp = client.session.post(
-        api_url(client, "measurements"),
-        json={"items": [{"type": "Weight", "value": value, "date": day.isoformat()}]},
-        headers=api_headers(
-            client, {"Accept": "application/json", "Content-Type": "application/json"}
-        ),
-    )
-    require_status(resp, "/v2/measurements", (200, 201))
-    item = resp.json()["items"][0]
+    item = _post_measurement(client, WEIGHT, day, value)
     return {"day": item["date"], "weight": item["value"], "unit": item.get("unit")}
 
 
-def weight_history(client, since: date, until: date) -> dict[date, float]:
+def _history(client, kind: str, since: date, until: date) -> list[dict]:
     """Read from the API with the Bearer token: the website's measurements page
-    signs a session out once MFP stops renewing it, while the API keeps working."""
-    weights: dict[date, float] = {}
+    signs a session out once MFP stops renewing it, while the API keeps working.
+
+    The filter is `types`. MFP ignores any other spelling and answers with
+    weights, so the type is checked here too."""
+    found: list[dict] = []
     offset = 0
     while True:
         params = {
-            "type": "Weight",
+            "types": kind,
             "from": since.isoformat(),
             "to": until.isoformat(),
             "offset": offset,
         }
-        found = get_json(client, api_url(client, f"measurements?{urlencode(params)}"))
-        items = found["items"]
-        for item in items:
-            if item.get("value") is not None:
-                weights.setdefault(date.fromisoformat(item["date"]), item["value"])
+        page = get_json(client, api_url(client, f"measurements?{urlencode(params)}"))
+        items = page["items"]
+        found += [
+            item
+            for item in items
+            if item["type"] == kind
+            and item.get("value") is not None
+            and since <= date.fromisoformat(item["date"]) <= until
+        ]
         offset += len(items)
-        if not items or not found.get("has_more"):
-            break
-    return {day: value for day, value in weights.items() if since <= day <= until}
+        if not items or not page.get("has_more"):
+            return found
+
+
+def _by_day(items: list[dict]) -> dict[date, float]:
+    values: dict[date, float] = {}
+    for item in items:
+        values.setdefault(date.fromisoformat(item["date"]), item["value"])
+    return values
+
+
+def weight_history(client, since: date, until: date) -> dict[date, float]:
+    return _by_day(_history(client, WEIGHT, since, until))
+
+
+def waist_history(client, since: date, until: date) -> dict[date, float]:
+    return dict(sorted(_by_day(_history(client, WAIST, since, until)).items()))
+
+
+def _delete_measurement(client, item: dict) -> None:
+    resp = client.session.delete(
+        api_url(client, f"measurements/{item['id']}"), headers=api_headers(client)
+    )
+    require_status(resp, "/v2/measurements delete", (200, 204))
+
+
+def set_waist(client, day: date, value: float) -> dict:
+    """MFP answers a second waist for the same day with 200 and keeps the first
+    (verified 2026-12-28), so the old one is deleted before the new one is
+    added, and put back if that fails."""
+    logged = _history(client, WAIST, day, day)
+    previous = logged[0]["value"] if logged else None
+    if previous == value:
+        return {"waist_in": value, "previous_waist_in": previous}
+    for item in logged:
+        _delete_measurement(client, item)
+    try:
+        _post_measurement(client, WAIST, day, value)
+    except Exception:
+        if previous is not None:
+            _post_measurement(client, WAIST, day, previous)
+        raise
+    saved = _by_day(_history(client, WAIST, day, day)).get(day)
+    if saved != value:
+        raise RuntimeError(
+            f"MyFitnessPal shows a waist of {saved} on {day.isoformat()} after "
+            f"saving {value:g}"
+        )
+    return {"waist_in": saved, "previous_waist_in": previous}

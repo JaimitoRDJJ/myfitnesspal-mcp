@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from lxml import html as lh
@@ -19,6 +20,7 @@ from .mfp_web import (
 )
 
 DEFAULT_MEAL_POSITIONS = {"breakfast": 0, "lunch": 1, "dinner": 2, "snacks": 3}
+REMOVE_LINK = re.compile(r"/food/remove/(\d+)")
 
 
 class UnknownMeal(DiaryLookupError):
@@ -167,8 +169,30 @@ def push_food(
     require_status(resp, "/food/add", (200, 204))
 
 
+def _quick_add_entry(row, columns: list[str]) -> dict | None:
+    """Quick Adds carry no data-food-entry-id and all share one name, so the
+    calories are added to keep deletes from picking the wrong one."""
+    links = (REMOVE_LINK.search(href) for href in row.xpath(".//a/@href"))
+    entry_ids = [link.group(1) for link in links if link]
+    if not entry_ids:
+        return None
+    calories = _nutrition(row, columns).get("calories", 0)
+    return {"entry_id": entry_ids[0], "name": f"Quick Add ({calories:g} calories)"}
+
+
+def _row_entry(row, columns: list[str]) -> dict | None:
+    anchors = row.xpath(".//a[@data-food-entry-id]")
+    if not anchors:
+        return _quick_add_entry(row, columns)
+    return {
+        "entry_id": anchors[0].get("data-food-entry-id"),
+        "name": anchors[0].text_content().strip(),
+    }
+
+
 def diary_entries(doc: lh.HtmlElement) -> list[dict]:
     entries = []
+    columns = _nutrient_columns(doc)
     current_meal = None
     meal_position = -1
     for row in doc.xpath("//tr"):
@@ -176,15 +200,9 @@ def diary_entries(doc: lh.HtmlElement) -> list[dict]:
             meal_position += 1
             current_meal = normalize_meal(_header_label(row, meal_position))
             continue
-        anchors = row.xpath(".//a[@data-food-entry-id]")
-        if anchors:
-            entries.append(
-                {
-                    "entry_id": anchors[0].get("data-food-entry-id"),
-                    "meal": current_meal,
-                    "name": anchors[0].text_content().strip(),
-                }
-            )
+        entry = _row_entry(row, columns)
+        if entry:
+            entries.append({**entry, "meal": current_meal})
     return entries
 
 

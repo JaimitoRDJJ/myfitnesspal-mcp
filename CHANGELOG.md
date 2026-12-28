@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_quick_add`, `fitness_copy_meal`, `fitness_get_goals`,
+  `fitness_set_goals`, `fitness_get_activity` and `fitness_get_week_summary`.
+- `fitness_get_trends` also takes `fiber`, `sodium`, `sugar` and `water`.
+- `fitness_delete_food` can remove Quick Add entries, and matches names that
+  MyFitnessPal stores with non-breaking spaces.
+
+### Changed
+
+- Waist measurements are saved to and read from MyFitnessPal's "Waist"
+  measurement. Values saved locally before are no longer shown: log them once
+  more. Notes stay in the local database.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

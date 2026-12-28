@@ -47,6 +47,13 @@ CREATE TABLE IF NOT EXISTS day_note (
     day TEXT PRIMARY KEY,
     body TEXT
 );
+CREATE TABLE IF NOT EXISTS day_value (
+    day TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    value REAL,
+    fetched_on TEXT NOT NULL,
+    PRIMARY KEY (day, metric)
+);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
@@ -106,6 +113,12 @@ TREND_COLUMNS = {
     "fat": "fat",
 }
 
+NUTRIENT_METRICS = ("fiber", "sodium", "sugar")
+DAY_VALUE_METRICS = (*NUTRIENT_METRICS, "water")
+
+# People fill in yesterday's diary late, so a value is final only when it was
+# read at least this many days after its day.
+SETTLED_AFTER_DAYS = 2
 
 POPULATED_DAY_QUERIES = (
     "SELECT day FROM day_nutrition WHERE day >= ? AND day <= ?",
@@ -125,7 +138,8 @@ def _utc_now() -> datetime:
 def trend_column(metric: str) -> str:
     column = TREND_COLUMNS.get(metric)
     if column is None:
-        raise ValueError(f"unknown metric (use {' | '.join(TREND_COLUMNS)})")
+        known = " | ".join((*TREND_COLUMNS, *DAY_VALUE_METRICS))
+        raise ValueError(f"unknown metric (use {known})")
     return column
 
 
@@ -311,6 +325,35 @@ class Store:
         return [dict(row) for row in rows]
 
     @_serialized
+    def set_day_values(
+        self, day: str, values: dict[str, float | None], fetched_on: str
+    ) -> None:
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO day_value (day, metric, value, fetched_on) "
+            "VALUES (?, ?, ?, ?)",
+            [(day, metric, value, fetched_on) for metric, value in values.items()],
+        )
+        self.conn.commit()
+
+    @_serialized
+    def settled_days(self, metric: str, start: str, end: str) -> set[str]:
+        rows = self.conn.execute(
+            "SELECT day FROM day_value WHERE metric = ? AND day >= ? AND day <= ? "
+            "AND julianday(fetched_on) - julianday(day) >= ?",
+            (metric, start, end, SETTLED_AFTER_DAYS),
+        ).fetchall()
+        return {row["day"] for row in rows}
+
+    @_serialized
+    def day_values(self, metric: str, start: str, end: str) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT day, value FROM day_value WHERE metric = ? AND day >= ? "
+            "AND day <= ? AND value IS NOT NULL ORDER BY day",
+            (metric, start, end),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    @_serialized
     def day_record(self, day: str) -> dict:
         row = self.conn.execute(
             "SELECT * FROM day_nutrition WHERE day = ?", (day,)
@@ -478,6 +521,9 @@ class Store:
 
 
 class MeasurementStore:
+    """Only the notes are read: waist values live in MyFitnessPal. waist_in stays
+    so an earlier version still works on the same file."""
+
     def __init__(self, path: Path | None = None):
         if path is None:
             path = config.measurements_database_path()
@@ -487,20 +533,10 @@ class MeasurementStore:
         self.conn.executescript(MEASUREMENTS_SCHEMA)
 
     @_serialized
-    def set_waist(self, day: str, waist_in: float) -> dict:
-        self.conn.execute(
-            "INSERT INTO measurement (date, waist_in) VALUES (?, ?) "
-            "ON CONFLICT(date) DO UPDATE SET waist_in = excluded.waist_in",
-            (day, waist_in),
-        )
-        self.conn.commit()
-        return self.measurements(day, day)[0]
-
-    @_serialized
-    def measurements(self, start: str, end: str) -> list[dict]:
+    def notes(self, start: str, end: str) -> dict[str, str]:
         rows = self.conn.execute(
-            "SELECT date, waist_in, note FROM measurement "
-            "WHERE date >= ? AND date <= ? ORDER BY date",
+            "SELECT date, note FROM measurement "
+            "WHERE date >= ? AND date <= ? AND note IS NOT NULL",
             (start, end),
         ).fetchall()
-        return [dict(row) for row in rows]
+        return {row["date"]: row["note"] for row in rows}

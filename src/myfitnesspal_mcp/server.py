@@ -9,11 +9,14 @@ from mcp.types import ToolAnnotations
 
 from . import (
     __version__,
+    api_diary,
     day_completion,
+    day_values,
     diary,
     exercise,
     food_logging,
     food_search,
+    goals,
     measurements,
     mfp_client,
     notes,
@@ -22,9 +25,10 @@ from . import (
     refresh,
     sync,
     water,
+    week_summary,
 )
 from .food_ranking import MacroTargets
-from .store import MeasurementStore, Store, trend_column
+from .store import DAY_VALUE_METRICS, MeasurementStore, Store, trend_column
 
 
 class _Server(MCPServer):
@@ -701,14 +705,17 @@ def fitness_log_feel(
     return get_store().set_feel(day.isoformat(), note, rating)
 
 
-@mcp.tool(title="Log waist measurement", annotations=SETS_LOCAL)
-def fitness_log_measurement(waist_in: float, date: str | None = None) -> dict:
-    """Log a waist measurement. Stored locally only — never sent to
-    MyFitnessPal. Body weight goes through fitness_log_weight instead.
+@mcp.tool(title="Log waist measurement", annotations=SETS_IN_MFP)
+async def fitness_log_measurement(
+    waist_in: float, date: str | None = None, ctx: Context = None
+) -> dict:
+    """Log a waist measurement to MyFitnessPal's "Waist" body measurement. Body
+    weight goes through fitness_log_weight instead.
 
     waist_in: waist in inches (convert from cm first: cm / 2.54).
-    Logging twice for the same date updates that day's measurement and keeps
-    its note.
+    Logging twice for the same date replaces that day's measurement and keeps
+    its note. Returns the value MyFitnessPal shows afterwards, and
+    previous_waist_in: what it replaced (null if nothing was logged).
     date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
@@ -717,25 +724,207 @@ def fitness_log_measurement(waist_in: float, date: str | None = None) -> dict:
         raise ValueError(
             f"waist_in must be between {low} and {high} inches, got {waist_in:g}"
         )
-    return {"ok": True, **get_measurement_store().set_waist(day.isoformat(), waist_in)}
+
+    def op(store, client):
+        saved = measurements.set_waist(client, day, waist_in)
+        shown = day.isoformat()
+        note = get_measurement_store().notes(shown, shown).get(shown)
+        return {"ok": True, "date": shown, "note": note, **saved}
+
+    return await with_session(ctx, op)
 
 
-@mcp.tool(title="Get waist measurements", annotations=READS_LOCAL)
-def fitness_get_measurements(start: str | None = None, end: str | None = None) -> dict:
-    """Waist measurements over a date range, oldest first. These are local-only;
-    for body weight use fitness_get_trends with metric="weight".
+@mcp.tool(title="Get waist measurements", annotations=READS_MFP)
+async def fitness_get_measurements(
+    start: str | None = None, end: str | None = None, ctx: Context = None
+) -> dict:
+    """Waist measurements from MyFitnessPal over a date range, oldest first.
+    For body weight use fitness_get_trends with metric="weight".
 
     start/end: YYYY-MM-DD (default: last 30 days).
-    Returns {start, end, measurements: [{date, waist_in, note}, ...]}.
+    Returns {start, end, measurements: [{date, waist_in, note}, ...]}. Notes
+    are stored locally, not in MyFitnessPal.
     """
     start_day, end_day = parse_range(start, end)
+
+    def op(store, client):
+        first, last = start_day.isoformat(), end_day.isoformat()
+        written = get_measurement_store().notes(first, last)
+        waists = measurements.waist_history(client, start_day, end_day)
+        return {
+            "start": first,
+            "end": last,
+            "measurements": [
+                {
+                    "date": day.isoformat(),
+                    "waist_in": value,
+                    "note": written.get(day.isoformat()),
+                }
+                for day, value in waists.items()
+            ],
+        }
+
+    return await with_session(ctx, op)
+
+
+@mcp.tool(title="Quick Add calories", annotations=ADDS_TO_MFP)
+async def fitness_quick_add(
+    date: str,
+    meal: str,
+    calories: float,
+    protein: float | None = None,
+    carbs: float | None = None,
+    fat: float | None = None,
+    description: str | None = None,
+    ctx: Context = None,
+) -> dict:
+    """Add a MyFitnessPal Quick Add entry (calories, plus macros if known) for a
+    meal without a food to look up, like a home-cooked family plate.
+
+    date: YYYY-MM-DD. meal: breakfast|lunch|dinner|snacks or any meal name on
+    the account. protein, carbs, fat: grams; leave out what isn't known.
+    description: MyFitnessPal Quick Adds can't hold any text, so it is only
+    repeated in the result (description_saved=false); use fitness_log_note to
+    keep it with the day.
+
+    `added_entries` is what MyFitnessPal actually added, and `day` has the new
+    totals. Each call adds another entry. Undo with fitness_delete_food using
+    the entry's name.
+    """
+    day = parse_day(date)
+    amounts = api_diary.validate_quick_add(calories, protein, carbs, fat)
+
+    def op(store, client):
+        return api_diary.quick_add(client, day, meal, amounts)
+
+    result = await add_with_session(ctx, op)
+    if description:
+        result = {**result, "description": description, "description_saved": False}
     return {
-        "start": start_day.isoformat(),
-        "end": end_day.isoformat(),
-        "measurements": get_measurement_store().measurements(
-            start_day.isoformat(), end_day.isoformat()
-        ),
+        "ok": True,
+        **result,
+        **await refresh_after_write(ctx, day),
+        "day": get_store().day_record(day.isoformat()),
     }
+
+
+@mcp.tool(title="Copy meal", annotations=ADDS_TO_MFP)
+async def fitness_copy_meal(
+    from_date: str, from_meal: str, to_date: str, to_meal: str, ctx: Context = None
+) -> dict:
+    """Copy every entry of one meal to another day and meal, with the same
+    servings. What is already logged there stays.
+
+    from_date/to_date: YYYY-MM-DD. from_meal/to_meal: breakfast|lunch|dinner|
+    snacks or any meal name on the account.
+    `added_entries` is what MyFitnessPal actually added, and `day` has the new
+    totals; `warning` appears if the copy doesn't match the original. Calling
+    it again copies everything again.
+    """
+    from_day, to_day = parse_day(from_date), parse_day(to_date)
+
+    def op(store, client):
+        return api_diary.copy_meal(client, from_day, from_meal, to_day, to_meal)
+
+    result = await add_with_session(ctx, op)
+    return {
+        "ok": True,
+        **result,
+        **await refresh_after_write(ctx, to_day),
+        "day": get_store().day_record(to_day.isoformat()),
+    }
+
+
+@mcp.tool(title="Get goals", annotations=READS_MFP)
+async def fitness_get_goals(date: str | None = None, ctx: Context = None) -> dict:
+    """The account's real daily goals, apart from what exercise added.
+
+    `base` is the goals as set (calories, protein, carbs, fat in grams).
+    `exercise_calories` is what MyFitnessPal added that day for steps and
+    exercise (null: nothing synced), and `adjusted` is the base plus that, the
+    numbers fitness_get_day shows. Compare averages with `base`.
+    date: YYYY-MM-DD (default: today).
+    """
+    day = parse_day(date)
+
+    def op(store, client):
+        return goals.day_goals(client, day)
+
+    return await with_session(ctx, op)
+
+
+@mcp.tool(title="Set goals", annotations=SETS_IN_MFP)
+async def fitness_set_goals(
+    calories: float,
+    protein: float,
+    carbs: float,
+    fat: float,
+    confirm: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Change the account's daily calorie and macro goals, from today on.
+
+    With confirm=false (default) nothing changes: it returns `current` and
+    `new` to show the user. Pass confirm=true only after the user agreed to
+    those numbers. protein, carbs, fat: grams.
+    After a change, `goals_now` is read back from MyFitnessPal and `previous`
+    has the numbers to restore; `rounded` appears if MyFitnessPal saved
+    something else than requested. Past days keep their goals, and goals for
+    other nutrients stay as they are.
+    """
+    wanted = goals.validate(calories, protein, carbs, fat)
+
+    def op(store, client):
+        return goals.set_goals(client, parse_day(None), wanted, confirm=confirm)
+
+    result = await with_session(ctx, op)
+    if result["changed"]:
+        result = {**result, **await refresh_after_write(ctx, parse_day(None))}
+    return {"ok": True, **result}
+
+
+@mcp.tool(title="Get steps and exercise calories", annotations=READS_MFP)
+async def fitness_get_activity(start: str, end: str, ctx: Context = None) -> dict:
+    """Steps synced to MyFitnessPal and the exercise calories it added, per day.
+
+    start/end: YYYY-MM-DD, at most 92 days.
+    Returns {start, end, days: [{date, steps, exercise_calories}, ...]}. null
+    means MyFitnessPal has no data for that day, not zero.
+    """
+    start_day, end_day = parse_range(start, end)
+    if (end_day - start_day).days >= day_values.MAX_DAYS:
+        raise ValueError(f"at most {day_values.MAX_DAYS} days at a time")
+
+    def op(store, client):
+        count = (end_day - start_day).days + 1
+        days = [start_day + datetime.timedelta(days=n) for n in range(count)]
+        return {
+            "start": start_day.isoformat(),
+            "end": end_day.isoformat(),
+            "days": [api_diary.activity(client, day) for day in days],
+        }
+
+    return await with_session(ctx, op)
+
+
+@mcp.tool(title="Get week summary", annotations=READS_MFP)
+async def fitness_get_week_summary(end_date: str, ctx: Context = None) -> dict:
+    """Everything for a weekly check-in: the 7 days ending on end_date.
+
+    end_date: YYYY-MM-DD, today or earlier.
+    Returns days_logged and days_without_entries; average calories and protein
+    over the logged days only, against the base goals (without exercise);
+    weight entries, their average and the previous 7 days' average; waist
+    entries; and per day the calories, protein and whether a Dinner entry
+    exists (dinner_logged=false can mean an unlogged family meal).
+    end_date_still_in_progress=true means the last day may not be complete.
+    """
+    end_day = parse_day(end_date)
+
+    def op(store, client):
+        return week_summary.week_summary(client, end_day, parse_day(None))
+
+    return await with_session(ctx, op)
 
 
 @mcp.tool(title="Get metric trend", annotations=READS_MFP)
@@ -744,14 +933,23 @@ async def fitness_get_trends(
 ) -> dict:
     """A single metric over a date range, for charts/analysis.
 
-    metric: weight | calories_in | protein | carbs | fat.
+    metric: weight | calories_in | protein | carbs | fat | fiber | sodium |
+    sugar | water. fiber and sugar are in grams, sodium in mg, water in mL.
+    Those three nutrients count only foods whose MyFitnessPal listing has them,
+    so a total can be low. The last four cover at most 92 days.
     start/end: YYYY-MM-DD (default: last 30 days).
     Returns {metric, points: [{day, value}, ...]} with nulls omitted.
     """
-    trend_column(metric)
+    if metric not in DAY_VALUE_METRICS:
+        trend_column(metric)
     start_day, end_day = parse_range(start, end)
 
     def op(store, client):
+        if metric in DAY_VALUE_METRICS:
+            points = day_values.trend(
+                store, client, metric, start_day, end_day, parse_day(None)
+            )
+            return {"metric": metric, "points": points}
         sync.poll(store, client)
         return {
             "metric": metric,

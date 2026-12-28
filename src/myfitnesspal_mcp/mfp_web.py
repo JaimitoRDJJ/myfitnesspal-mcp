@@ -43,6 +43,12 @@ def api_headers(client, extra: dict | None = None) -> dict:
     return headers
 
 
+def json_headers(client) -> dict:
+    return api_headers(
+        client, {"Accept": "application/json", "Content-Type": "application/json"}
+    )
+
+
 def form_headers(
     client, csrf: str, referer: str, accept: str | None = None
 ) -> dict[str, str]:

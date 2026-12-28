@@ -9,6 +9,11 @@ def collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
+def _comparable(name: str) -> str:
+    """Some MFP names hold non-breaking spaces."""
+    return name.lower().replace("\xa0", " ")
+
+
 def normalize_meal(meal: str | None) -> str | None:
     if meal is None:
         return None
@@ -53,9 +58,11 @@ def _meal_pool(entries: list[dict], meal: str | None) -> list[dict]:
 def find_entries(
     entries: list[dict], query: str, meal: str | None = None
 ) -> list[dict]:
-    needle = query.lower()
+    needle = _comparable(query)
     return [
-        entry for entry in _meal_pool(entries, meal) if needle in entry["name"].lower()
+        entry
+        for entry in _meal_pool(entries, meal)
+        if needle in _comparable(entry["name"])
     ]
 
 
@@ -79,7 +86,7 @@ def resolve_entry(
     exact = [
         candidate
         for candidate in candidates
-        if candidate["name"].lower() == query.lower()
+        if _comparable(candidate["name"]) == _comparable(query)
     ]
     for pool in (exact, candidates):
         if pool and _interchangeable(pool):

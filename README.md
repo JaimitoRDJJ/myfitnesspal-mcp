@@ -184,9 +184,15 @@ Then use the same `--from 'mfp-mcp[autorefresh]'` form in your client config
 | `fitness_get_note` | Read the MyFitnessPal daily diary note (the "Notes" box) for a day |
 | `fitness_log_note` | Write that daily note to MFP (replace, or `append` a new line) |
 | `fitness_log_feel` | Save a subjective "how I feel" note (stored locally, never sent to MFP) |
-| `fitness_log_measurement` | Save a waist measurement in inches (stored locally, never sent to MFP) |
-| `fitness_get_measurements` | Read waist measurements over a date range |
-| `fitness_get_trends` | One metric over a date range: weight, calories_in, protein, carbs, fat |
+| `fitness_quick_add` | Add a Quick Add entry (calories, optional macros): `fitness_quick_add("2026-12-28", "dinner", 800, protein=40)` |
+| `fitness_copy_meal` | Copy a whole meal to another day: `fitness_copy_meal("2026-12-27", "dinner", "2026-12-28", "lunch")` |
+| `fitness_get_goals` | Base goals, exercise calories and adjusted goals: `fitness_get_goals("2026-12-28")` |
+| `fitness_set_goals` | Preview new goals, or apply them with `confirm`: `fitness_set_goals(2200, 165, 248, 61, confirm=True)` |
+| `fitness_get_activity` | Steps and exercise calories per day (null: no data): `fitness_get_activity("2026-12-21", "2026-12-27")` |
+| `fitness_get_week_summary` | Weekly check-in, averages against base goals: `fitness_get_week_summary("2026-12-27")` |
+| `fitness_log_measurement` | Save a waist measurement in inches to MFP: `fitness_log_measurement(39.5, "2026-12-26")` |
+| `fitness_get_measurements` | Read MFP waist measurements: `fitness_get_measurements("2026-12-01", "2026-12-31")` |
+| `fitness_get_trends` | One metric over a date range: weight, calories_in, protein, carbs, fat, fiber, sodium, sugar, water: `fitness_get_trends("fiber")` |
 | `fitness_bulk_export` | Whole date range in one call, including goals and remaining macros |
 
 ### Logging flow

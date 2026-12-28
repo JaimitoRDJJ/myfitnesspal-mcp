@@ -58,7 +58,7 @@ def test_weight_history_reads_every_page_of_the_range(client, make_response):
     }
     urls = [url for _, url, _ in client.session.calls]
     assert len(urls) == 2
-    assert "v2/measurements?type=Weight&from=2026-06-10&to=2026-07-06" in urls[0]
+    assert "v2/measurements?types=Weight&from=2026-06-10&to=2026-07-06" in urls[0]
 
 
 def test_weight_history_stops_on_an_empty_page(client, make_response):
