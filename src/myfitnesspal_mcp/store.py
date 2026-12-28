@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS day_nutrition (
     diary_synced INTEGER NOT NULL DEFAULT 0,
     goal_protein REAL,
     goal_carbs REAL,
-    goal_fat REAL
+    goal_fat REAL,
+    diary_fetched_on TEXT
 );
 CREATE TABLE IF NOT EXISTS diary_entry (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,6 +208,10 @@ class Store:
         for column in ("goal_protein", "goal_carbs", "goal_fat"):
             if column not in columns:
                 self.conn.execute(f"ALTER TABLE day_nutrition ADD COLUMN {column} REAL")
+        if "diary_fetched_on" not in columns:
+            self.conn.execute(
+                "ALTER TABLE day_nutrition ADD COLUMN diary_fetched_on TEXT"
+            )
         self.conn.commit()
 
     @_serialized
@@ -225,7 +230,7 @@ class Store:
         self.conn.commit()
 
     @_serialized
-    def mark_diary_synced(self, day: str) -> None:
+    def mark_diary_synced(self, day: str, fetched_on: str | None = None) -> None:
         """Record that the day's MyFitnessPal diary has been fetched in full.
 
         A row can exist with only a weigh-in (see `fitness_log_weight` and the
@@ -233,9 +238,10 @@ class Store:
         row existence, so such days still get their calories and macros.
         """
         self.conn.execute(
-            "INSERT INTO day_nutrition (day, diary_synced) VALUES (?, 1) "
-            "ON CONFLICT(day) DO UPDATE SET diary_synced = 1",
-            (day,),
+            "INSERT INTO day_nutrition (day, diary_synced, diary_fetched_on) "
+            "VALUES (?, 1, ?) ON CONFLICT(day) DO UPDATE SET diary_synced = 1, "
+            "diary_fetched_on = excluded.diary_fetched_on",
+            (day, fetched_on or date.today().isoformat()),
         )
         self.conn.commit()
 
@@ -308,10 +314,13 @@ class Store:
 
     @_serialized
     def days_with_synced_diary(self, start: str, end: str) -> set[str]:
+        """Only days read after they were over: one read halfway through would
+        otherwise keep its unfinished totals for good."""
         rows = self.conn.execute(
             "SELECT day FROM day_nutrition "
-            "WHERE day >= ? AND day <= ? AND diary_synced = 1",
-            (start, end),
+            "WHERE day >= ? AND day <= ? AND diary_synced = 1 "
+            "AND julianday(diary_fetched_on) - julianday(day) >= ?",
+            (start, end, SETTLED_AFTER_DAYS),
         ).fetchall()
         return {row["day"] for row in rows}
 

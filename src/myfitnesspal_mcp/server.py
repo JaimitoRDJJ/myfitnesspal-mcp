@@ -165,7 +165,8 @@ async def fitness_get_day(date: str | None = None, ctx: Context = None) -> dict:
 
     `goals` are the day's MyFitnessPal targets (calories, protein, carbs, fat)
     and `remaining` is goal minus what is logged (negative: over the goal);
-    null where MyFitnessPal has no goal.
+    null where MyFitnessPal has no goal. These goals include what exercise
+    added that day; fitness_get_goals has the base goals.
 
     date: YYYY-MM-DD (default: today).
     """
@@ -951,6 +952,7 @@ async def fitness_get_trends(
             )
             return {"metric": metric, "points": points}
         sync.poll(store, client)
+        sync.refresh_unsettled(store, client, start_day, end_day)
         return {
             "metric": metric,
             "points": store.trend(metric, start_day.isoformat(), end_day.isoformat()),

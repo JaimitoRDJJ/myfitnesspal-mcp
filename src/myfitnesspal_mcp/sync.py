@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from . import config, diary, measurements, notes, water
 from .mfp_client import is_auth_error
-from .store import Store
+from .store import SETTLED_AFTER_DAYS, Store
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,15 @@ def backfill(
 ) -> None:
     with _poll_lock:
         _sync_range(store, client, start, end, today or date.today())
+
+
+def refresh_unsettled(
+    store: Store, client, start: date, end: date, *, today: date | None = None
+) -> None:
+    """The once-a-day poll can predate the last entries of the newest days."""
+    today = today or date.today()
+    newest = today - timedelta(days=SETTLED_AFTER_DAYS - 1)
+    backfill(store, client, max(start, newest), end, today=today)
 
 
 def _sync_range(store: Store, client, start: date, end: date, today: date) -> None:

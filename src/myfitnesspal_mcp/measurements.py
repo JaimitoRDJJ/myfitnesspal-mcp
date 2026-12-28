@@ -5,6 +5,7 @@ from .mfp_web import api_headers, api_url, get_json, json_headers, require_statu
 
 WEIGHT = "Weight"
 WAIST = "Waist"
+ROUNDING = 0.1
 
 
 def _post_measurement(client, kind: str, day: date, value: float) -> dict:
@@ -15,13 +16,6 @@ def _post_measurement(client, kind: str, day: date, value: float) -> dict:
     )
     require_status(resp, "/v2/measurements", (200, 201))
     return resp.json()["items"][0]
-
-
-def set_weight(client, day: date, value: float) -> dict:
-    """Value is in the account's display unit (kg or lbs): the v2 API stores
-    and echoes whatever unit the account is configured with."""
-    item = _post_measurement(client, WEIGHT, day, value)
-    return {"day": item["date"], "weight": item["value"], "unit": item.get("unit")}
 
 
 def _history(client, kind: str, since: date, until: date) -> list[dict]:
@@ -75,26 +69,40 @@ def _delete_measurement(client, item: dict) -> None:
     require_status(resp, "/v2/measurements delete", (200, 204))
 
 
-def set_waist(client, day: date, value: float) -> dict:
-    """MFP answers a second waist for the same day with 200 and keeps the first
+def _set_measurement(client, kind: str, day: date, value: float) -> dict:
+    """MFP answers a second value for the same day with 200 and keeps the first
     (verified 2026-12-28), so the old one is deleted before the new one is
     added, and put back if that fails."""
-    logged = _history(client, WAIST, day, day)
+    logged = _history(client, kind, day, day)
     previous = logged[0]["value"] if logged else None
     if previous == value:
-        return {"waist_in": value, "previous_waist_in": previous}
+        return {"saved": logged[0], "previous": previous}
     for item in logged:
         _delete_measurement(client, item)
     try:
-        _post_measurement(client, WAIST, day, value)
+        saved = _post_measurement(client, kind, day, value)
     except Exception:
         if previous is not None:
-            _post_measurement(client, WAIST, day, previous)
+            _post_measurement(client, kind, day, previous)
         raise
-    saved = _by_day(_history(client, WAIST, day, day)).get(day)
-    if saved != value:
+    if abs(saved["value"] - value) > ROUNDING:
         raise RuntimeError(
-            f"MyFitnessPal shows a waist of {saved} on {day.isoformat()} after "
-            f"saving {value:g}"
+            f"MyFitnessPal shows {kind.lower()} {saved['value']} on "
+            f"{day.isoformat()} after saving {value:g}"
         )
-    return {"waist_in": saved, "previous_waist_in": previous}
+    return {"saved": saved, "previous": previous}
+
+
+def set_weight(client, day: date, value: float) -> dict:
+    """Value is in the account's display unit (kg or lbs): the v2 API stores
+    and echoes whatever unit the account is configured with."""
+    item = _set_measurement(client, WEIGHT, day, value)["saved"]
+    return {"day": item["date"], "weight": item["value"], "unit": item.get("unit")}
+
+
+def set_waist(client, day: date, value: float) -> dict:
+    result = _set_measurement(client, WAIST, day, value)
+    return {
+        "waist_in": result["saved"]["value"],
+        "previous_waist_in": result["previous"],
+    }

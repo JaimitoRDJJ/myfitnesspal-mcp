@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
 - `fitness_delete_food` can remove Quick Add entries, and matches names that
   MyFitnessPal stores with non-breaking spaces.
 
+### Fixed
+
+- Logging a weight twice for one day now replaces it. MyFitnessPal accepts the
+  second value but keeps the first.
+- A day read before it was over no longer keeps its unfinished totals in trends
+  and exports: the cache reads a day again until two days after it. Days cached
+  by an earlier release are read once more.
+
 ### Changed
 
 - Waist measurements are saved to and read from MyFitnessPal's "Waist"

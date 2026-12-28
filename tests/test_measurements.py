@@ -7,6 +7,9 @@ TODAY = datetime.date(2026, 7, 8)
 
 def test_set_weight_posts_v2_items(client, make_response):
     client.session.route(
+        "GET", "types=Weight", make_response(json_data={"items": [], "has_more": False})
+    )
+    client.session.route(
         "POST",
         "v2/measurements",
         make_response(
@@ -67,3 +70,24 @@ def test_weight_history_stops_on_an_empty_page(client, make_response):
     )
     assert measurements.weight_history(client, datetime.date(2026, 1, 1), TODAY) == {}
     assert len(client.session.calls) == 1
+
+
+def test_logging_a_weight_again_replaces_it(client, make_response, monkeypatch):
+    logged = {"id": "w1", "type": "Weight", "date": "2026-07-08", "value": 190.0}
+    client.session.route(
+        "GET", "types=Weight", make_response(json_data={"items": [logged]})
+    )
+    client.session.route(
+        "POST",
+        "v2/measurements",
+        make_response(json_data={"items": [{**logged, "value": 189.0}]}),
+    )
+    deleted = []
+
+    def delete(url, **kwargs):
+        deleted.append(url)
+        return make_response(status_code=204)
+
+    monkeypatch.setattr(client.session, "delete", delete, raising=False)
+    assert measurements.set_weight(client, TODAY, 189.0)["weight"] == 189.0
+    assert len(deleted) == 1 and deleted[0].endswith("measurements/w1")

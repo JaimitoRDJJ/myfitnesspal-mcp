@@ -135,10 +135,12 @@ def test_migrates_pre_diary_synced_database(tmp_path):
     legacy.close()
 
     store = Store(path)
-    assert store.days_with_synced_diary("2026-07-01", "2026-07-03") == {
-        "2026-07-01",
-        "2026-07-02",
-    }
+    # Marked as synced, but read once more: when they were read isn't known.
+    synced = store.conn.execute(
+        "SELECT day FROM day_nutrition WHERE diary_synced = 1 ORDER BY day"
+    )
+    assert [row["day"] for row in synced] == ["2026-07-01", "2026-07-02"]
+    assert store.days_with_synced_diary("2026-07-01", "2026-07-03") == set()
     assert store.day_record("2026-07-03")["nutrition"]["weight"] == 80.0
 
 
@@ -251,7 +253,7 @@ def test_migration_adds_goal_columns_and_keeps_data(tmp_path):
         "carbs": None,
         "fat": None,
     }
-    assert store.days_with_synced_diary("2026-07-01", "2026-07-01") == {"2026-07-01"}
+    assert store.days_with_synced_diary("2026-07-01", "2026-07-01") == set()
     store.upsert_nutrition("2026-07-01", goal_protein=150.0)
     assert store.day_record("2026-07-01")["goals"]["protein"] == 150.0
 
@@ -287,3 +289,12 @@ def test_day_record_of_an_unknown_day_has_no_goals():
     assert record["nutrition"] is None
     assert record["goals"] == dict.fromkeys(("calories", "protein", "carbs", "fat"))
     assert set(record["remaining"].values()) == {None}
+
+
+def test_day_read_before_it_was_over_is_read_again(store):
+    store.mark_diary_synced("2026-07-01", "2026-07-01")
+    store.mark_diary_synced("2026-07-02", "2026-07-03")
+    store.mark_diary_synced("2026-07-03", "2026-07-05")
+    assert store.days_with_synced_diary("2026-07-01", "2026-07-31") == {"2026-07-03"}
+    store.mark_diary_synced("2026-07-01", "2026-07-05")
+    assert "2026-07-01" in store.days_with_synced_diary("2026-07-01", "2026-07-31")
