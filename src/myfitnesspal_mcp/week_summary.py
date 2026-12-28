@@ -49,6 +49,9 @@ def week_summary(client, end: date, today: date) -> dict:
     days = _days_ending(end)
     views = [_day_view(day, api_diary.food_items(client, day)) for day in days]
     logged = [view for view in views if view["entries"]]
+    # A check-in before dinner would count today as a day of eating very little.
+    unfinished = end == today and not views[-1]["dinner_logged"]
+    averaged = [view for view in logged if not unfinished or view is not views[-1]]
     base = _base_goals_by_day(client, days)
     start = days[0]
     weights = measurements.weight_history(client, start - timedelta(days=WEEK), end)
@@ -59,10 +62,11 @@ def week_summary(client, end: date, today: date) -> dict:
         "start": start.isoformat(),
         "end": end.isoformat(),
         "end_date_still_in_progress": end == today,
+        "left_out_of_averages": end.isoformat() if unfinished else None,
         "days_logged": len(logged),
         "days_without_entries": [v["date"] for v in views if not v["entries"]],
-        "calories": _versus_goal("calories", logged, base),
-        "protein": _versus_goal("protein", logged, base),
+        "calories": _versus_goal("calories", averaged, base),
+        "protein": _versus_goal("protein", averaged, base),
         "weight": {
             "entries": [
                 {"date": day.isoformat(), "weight": value}

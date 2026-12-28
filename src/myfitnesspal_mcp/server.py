@@ -918,7 +918,9 @@ async def fitness_get_week_summary(end_date: str, ctx: Context = None) -> dict:
     weight entries, their average and the previous 7 days' average; waist
     entries; and per day the calories, protein and whether a Dinner entry
     exists (dinner_logged=false can mean an unlogged family meal).
-    end_date_still_in_progress=true means the last day may not be complete.
+    end_date_still_in_progress=true means the last day may not be complete. If
+    that day has no Dinner entry yet, the calorie and protein averages leave it
+    out (left_out_of_averages has its date); everything else includes it.
     """
     end_day = parse_day(end_date)
 

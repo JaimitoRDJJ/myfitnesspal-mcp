@@ -296,3 +296,18 @@ def test_quick_add_rows_can_be_told_apart_and_deleted():
         ("1", "Quick Add (800 calories)"),
         ("2", "Quick Add (100 calories)"),
     ]
+
+
+def test_week_summary_counts_today_only_once_dinner_is_logged(client, api):
+    api.add("2026-12-26", food("Rice", calories=2000.0))
+    api.add("2026-12-27", food("Egg", "Breakfast", calories=500.0))
+    before = week_summary.week_summary(client, DAY, DAY)
+    assert before["left_out_of_averages"] == "2026-12-27"
+    assert before["calories"]["average"] == 2000.0
+    assert before["days_logged"] == 2
+    assert before["days"][-1]["calories"] == 500.0
+
+    api.add("2026-12-27", food("Stew", calories=1000.0))
+    after = week_summary.week_summary(client, DAY, DAY)
+    assert after["left_out_of_averages"] is None
+    assert after["calories"]["average"] == 1750.0
